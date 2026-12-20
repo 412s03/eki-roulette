@@ -778,7 +778,7 @@
   }
 
   // ---------- ホーム画面に追加（PWA） ----------
-  if ("serviceWorker" in navigator && location.protocol === "https:" && !CL) {
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js").catch(() => {});
     });
