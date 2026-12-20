@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>えきルーレット東京</title>
+<meta name="description" content="路線か「今いる駅から何分以内」を選んで、ルーレットで東京の行き先駅を決めるWebアプリ。当たった駅は切符と駅名標で出てきます。">
+<link rel="canonical" href="https://eki-roulette.netlify.app/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="えきルーレット東京">
+<meta property="og:description" content="行き先は、ルーレットまかせ。東京の駅をランダムに決めて、ふらっとおでかけ。">
+<meta property="og:url" content="https://eki-roulette.netlify.app/">
+<meta property="og:image" content="https://eki-roulette.netlify.app/og.png">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F3F3F0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15171A" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="えきルーレット">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=DotGothic16&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!--APP-->
+<div id="tint" aria-hidden="true"></div>
+<canvas id="confetti" aria-hidden="true"></canvas>
+<div class="wrap">
+  <header class="top">
+    <h1 class="logo"><span class="logo-mark" aria-hidden="true"></span>えきルーレット<small>東京</small></h1>
+    <button class="sound" id="sound" aria-pressed="true">おと ON</button>
+  </header>
+
+  <section class="stage" id="stage" aria-label="ルーレット">
+    <div class="board" id="wheel">
+      <div class="board-head"><span>つぎの行き先</span><span class="reach" id="reach" hidden>リーチ</span></div>
+      <div class="window"><div class="w-name" id="wName">どこ行く？</div><div class="w-line" id="wLine"><i></i><span>まわしてスタート</span></div></div>
+    </div>
+    <div class="track" aria-hidden="true">
+      <div class="rail"></div>
+      <div class="stops" id="stops"></div>
+      <div class="train" id="train">
+        <svg viewBox="0 0 78 50" width="72" height="46">
+          <rect class="tr-body" x="4" y="4" width="70" height="34" rx="14"/>
+          <rect class="tr-stripe" x="5.5" y="26" width="67" height="7"/>
+          <rect class="tr-win" x="12" y="10" width="14" height="11" rx="3"/>
+          <rect class="tr-win" x="30" y="10" width="14" height="11" rx="3"/>
+          <rect class="tr-win" x="50" y="10" width="17" height="13" rx="5"/>
+          <circle class="tr-ink" cx="55" cy="16" r="1.8"/><circle class="tr-ink" cx="62" cy="16" r="1.8"/>
+          <ellipse class="tr-cheek" cx="52.5" cy="20" rx="2" ry="1.2"/><ellipse class="tr-cheek" cx="64.5" cy="20" rx="2" ry="1.2"/>
+          <circle class="tr-wheel" cx="20" cy="41" r="5"/><circle class="tr-wheel" cx="58" cy="41" r="5"/>
+        </svg>
+      </div>
+    </div>
+    <button class="spin" id="spin">まわす</button>
+    <p class="count" id="count" aria-live="polite"></p>
+  </section>
+
+  <details class="cond" id="cond">
+    <summary><span class="cond-k">条件</span><span id="condSum"></span><span class="cond-edit">変える</span></summary>
+    <div class="cond-body">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" id="tabLines" data-mode="lines">路線からえらぶ</button>
+        <button class="tab" role="tab" id="tabNear" data-mode="near">今いる駅から</button>
+      </div>
+      <div id="paneLines">
+        <h2>どの路線から選ぶ？</h2>
+        <p class="sub">タップでON/OFF。えらんだ路線の駅が候補になります。</p>
+        <div id="groups"></div>
+      </div>
+      <div id="paneNear" class="near" hidden>
+        <div class="field">
+          <label for="origin">今いる駅</label>
+          <input id="origin" list="stationList" placeholder="例：吉祥寺" autocomplete="off">
+          <datalist id="stationList"></datalist>
+          <p class="err" id="originErr" aria-live="polite"></p>
+        </div>
+        <div class="field">
+          <label>何分以内で行ける駅？</label>
+          <div class="mins" id="mins"></div>
+        </div>
+        <p class="near-note">時間は「1駅2〜5分＋乗り換え1回5分」で出した目安です。待ち時間や急行の通過は入っていません。</p>
+      </div>
+      <details class="cands" id="cands">
+        <summary>候補をみる・外す</summary>
+        <div class="cand-tools"><span id="candInfo"></span><button class="mini" id="candReset">外した駅をもどす</button></div>
+        <div class="cand-list" id="candList"></div>
+      </details>
+      <p class="foot">東京都内の駅が対象です。都外の区間の駅は候補に入りません。</p>
+    </div>
+  </details>
+
+  <div class="plate-area" id="plateArea"></div>
+  <div class="hist" id="hist" hidden><h3>これまでの行き先</h3><ol id="histList"></ol></div>
+
+  <div class="install" id="install" hidden>
+    <button class="act" id="installBtn" hidden>ホーム画面に追加</button>
+    <span id="iosHint" hidden>iPhoneは共有ボタン →「ホーム画面に追加」でアプリのように使えます</span>
+  </div>
+  <!--/APP-->
+  <footer class="site-foot">
+    <a href="about.html">使い方</a><a href="about.html#privacy">プライバシー</a><a href="about.html#terms">利用規約</a><a href="about.html#contact">運営者</a>
+    <span>© 2026 SOH NIIJIMA</span>
+  </footer>
+</div>
+<script src="data.js"></script>
+<script src="guide.js"></script>
+<script src="routes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
