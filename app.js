@@ -3,10 +3,9 @@
   "use strict";
   // ---------- データの準備 ----------
   const GUIDE = window.EKI_GUIDE || {};
-  const { LINES, LINE_BY_KEY, ALL_BY_NAME, routesFrom } = createNetwork(
-    window.EKI_LINES,
-    window.EKI_WALK,
-  );
+  const { LINES, LINE_BY_KEY, ALL_BY_NAME, routesFrom, findName, suggest } =
+    createNetwork(window.EKI_LINES, window.EKI_WALK);
+  const ODAI = window.EKI_ODAI || [];
   // ---------- 小道具 ----------
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
@@ -29,19 +28,25 @@
       } catch (e) {}
     },
   };
+  // 保存した中身が壊れていても、最初の状態で動くようにする
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const MIN_OPTS = [10, 15, 20, 30, 45, 60];
   let selected = new Set(
-    store.get("eki-sel", ["JY"]).filter((k) => LINE_BY_KEY[k]),
+    list(store.get("eki-sel", ["JY"])).filter((k) => LINE_BY_KEY[k]),
   );
-  let excluded = new Set(store.get("eki-ex", []));
-  let history = store.get("eki-hist", []);
-  let soundOn = store.get("eki-sound", true);
-  let ticketNo = store.get("eki-no", 0);
-  let mode = store.get("eki-mode", "lines");
-  let origin = store.get("eki-origin", "");
+  let excluded = new Set(
+    list(store.get("eki-ex", [])).filter((n) => ALL_BY_NAME.has(n)),
+  );
+  let history = list(store.get("eki-hist", []))
+    .filter((h) => h && ALL_BY_NAME.has(h.name))
+    .slice(0, 10);
+  let soundOn = store.get("eki-sound", true) !== false;
+  let mode = store.get("eki-mode", "lines") === "near" ? "near" : "lines";
+  let origin = findName(store.get("eki-origin", "")) || "";
   let maxMin = store.get("eki-max", 20);
+  if (!MIN_OPTS.includes(maxMin)) maxMin = 20;
   let spinning = false;
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const MIN_OPTS = [10, 15, 20, 30, 45, 60];
 
   // ---------- 路線チップ ----------
   const GROUPS = [...new Set(LINES.map((l) => l.g))];
@@ -141,7 +146,7 @@
         : names.length
           ? `${names.slice(0, 2).join("・")}${names.length > 2 ? `ほか${names.length - 2}路線` : ""}・${p.length}駅`
           : "路線を選んでください";
-    $("spin").disabled = !p.length || spinning;
+    $("spin").disabled = !p.length && !spinning;
     $("cands").hidden = !all.length;
     if ($("cands").open) renderCands(all);
   }
@@ -178,8 +183,13 @@
   function setMode(m) {
     mode = m;
     store.set("eki-mode", m);
-    $("tabLines").setAttribute("aria-selected", m === "lines");
-    $("tabNear").setAttribute("aria-selected", m === "near");
+    for (const [id, on] of [
+      ["tabLines", m === "lines"],
+      ["tabNear", m === "near"],
+    ]) {
+      $(id).setAttribute("aria-selected", on);
+      $(id).tabIndex = on ? 0 : -1;
+    }
     $("paneLines").hidden = m !== "lines";
     $("paneNear").hidden = m !== "near";
     updateCount();
@@ -190,23 +200,48 @@
         if (!spinning) setMode(t.dataset.mode);
       }),
   );
-  $("stationList").innerHTML = [...ALL_BY_NAME.keys()]
-    .sort((a, b) => a.localeCompare(b, "ja"))
-    .map((n) => `<option value="${esc(n)}">`)
-    .join("");
+  $("tabLines").parentElement.addEventListener("keydown", (e) => {
+    if (spinning || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    setMode(mode === "lines" ? "near" : "lines");
+    $(mode === "lines" ? "tabLines" : "tabNear").focus();
+  });
+  let composing = false;
   function checkOrigin() {
-    const v = $("origin")
-      .value.trim()
-      .replace(/(駅|停留場)$/, "");
-    const ok = ALL_BY_NAME.has(v);
-    $("origin").classList.toggle("ok", ok);
+    const raw = $("origin").value.trim();
+    const hit = findName(raw);
+    $("origin").classList.toggle("ok", !!hit);
+    const sug = hit || !raw ? [] : suggest(raw);
+    $("sugs").innerHTML = sug
+      .map(
+        (n) =>
+          `<button type="button" class="sug" data-n="${esc(n)}">${esc(n)}</button>`,
+      )
+      .join("");
+    // 変換の途中では「見つかりません」と出さない
     $("originErr").textContent =
-      v && !ok ? "この駅はまだ入っていません。候補から選んでください" : "";
-    origin = ok ? v : "";
-    if (ok) store.set("eki-origin", v);
+      raw && !hit && !composing
+        ? sug.length
+          ? "この中にありますか？"
+          : "見つかりません。東京都内の駅を、漢字で入れてください"
+        : "";
+    origin = hit || "";
+    if (hit) store.set("eki-origin", hit);
     updateCount();
   }
+  $("origin").addEventListener("compositionstart", () => (composing = true));
+  $("origin").addEventListener("compositionend", () => {
+    composing = false;
+    checkOrigin();
+  });
   $("origin").addEventListener("input", checkOrigin);
+  $("sugs").addEventListener("click", (e) => {
+    const b = e.target.closest(".sug");
+    if (!b || spinning) return;
+    $("origin").value = b.dataset.n;
+    checkOrigin();
+    $("origin").focus({ preventScroll: true });
+  });
   $("origin").value = origin;
   function renderMins() {
     $("mins").innerHTML = MIN_OPTS.map(
@@ -222,33 +257,6 @@
     renderMins();
     updateCount();
   });
-
-  // ---------- ランプ ----------
-  const LAMPS = 24,
-    lamps = [];
-  for (let i = 0; i < LAMPS; i++) {
-    const d = document.createElement("div");
-    d.className = "lamp";
-    const a = (i / LAMPS) * Math.PI * 2;
-    d.style.left = 50 + 45 * Math.sin(a) + "%";
-    d.style.top = 50 - 45 * Math.cos(a) + "%";
-    $("wheel").appendChild(d);
-    lamps.push(d);
-  }
-  function lightLamps(k, color) {
-    lamps.forEach((d, i) => {
-      const dist = (k - i + LAMPS) % LAMPS;
-      d.className = "lamp" + (dist === 0 ? " on" : dist < 4 ? " trail" : "");
-      d.style.setProperty("--lc", color);
-    });
-  }
-  function reachLamps(r, c1, c2) {
-    lamps.forEach((d, i) => {
-      const odd = (i + r) % 2;
-      d.className = "lamp on";
-      d.style.setProperty("--lc", odd ? c1 : c2);
-    });
-  }
 
   // ---------- 線路と電車 ----------
   let stopArr = [null, null, { name: "しゅっぱつ", c: "var(--accent)" }];
@@ -364,7 +372,7 @@
       `<i style="--lc:${line.c}"></i><span>${esc(line.name)}</span>`;
     n.classList.remove("flick", "boom", "thump");
     void n.offsetWidth;
-    n.classList.add(cls);
+    if (cls) n.classList.add(cls);
   }
   function neighbors(line, name) {
     for (const s of line.segs) {
@@ -377,60 +385,145 @@
     }
     return { prev: null, next: null };
   }
-  const today = () => {
-    const d = new Date();
-    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
-  };
   let lastResult = null;
-  function guideHTML(st, line) {
-    const g = GUIDE[st.name];
-    if (!g)
-      return `<h4>${esc(st.name)}ってこんなとこ</h4><p class="g-none">まだ紹介文のない駅です。改札を出たら、気になる方へ歩いてみてください。思いがけない発見があるかも。</p>`;
-    const [c, v, spots] = g;
-    return `<h4>${esc(st.name)}ってこんなとこ</h4><div class="g-catch">${esc(c)}</div><p class="g-vibe">${esc(v)}</p>
-    <ul class="g-spots">${spots.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
-    <p class="g-small">施設の営業や公開状況は変わることがあります。おでかけ前に確認してください。</p>`;
+  // 帯の色の上に置く文字：白と黒のうち、読みやすい方
+  function onColor(hex) {
+    const f = (v) => {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    const [r, g, b] = hexRgb(hex).map(f);
+    const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return 1.05 / (L + 0.05) >= (L + 0.05) / 0.066 ? "#FFFFFF" : "#1E2226";
   }
-  function showResult(st, line) {
+  const pickOdai = (not) => {
+    const c = ODAI.filter((o) => o !== not);
+    return c[Math.floor(Math.random() * c.length)] || "";
+  };
+  function guideHTML(st) {
+    const g = GUIDE[st.name];
+    if (!g) return "";
+    const [c, v, spots] = g;
+    return `<div class="guide"><h3>${esc(st.name)}ってこんなとこ</h3><div class="g-catch">${esc(c)}</div><p class="g-vibe">${esc(v)}</p>
+    <ul class="g-spots">${spots.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
+    <p class="g-small">施設の営業や公開状況は変わることがあります。おでかけ前に確認してください。</p></div>`;
+  }
+  function showResult(st, line, from, odai) {
     const nb = neighbors(line, st.name);
     const others = ALL_BY_NAME.get(st.name).filter((l) => l !== line);
-    const q = encodeURIComponent(
-      st.name + (line.tram ? "停留場" : "駅") + " 東京",
-    );
-    const from = st.min != null ? origin : "いま";
-    lastResult = { st, line, nb, from, no: ticketNo, date: today() };
-    const txt = shareText();
+    const unit = line.tram ? "停留場" : "駅";
+    const q = encodeURIComponent(`${st.name}${unit} 東京`);
+    const dir =
+      `https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=${q}` +
+      (from ? `&origin=${encodeURIComponent(from + "駅 東京")}` : "");
+    lastResult = { st, line, nb, from, odai };
+    const txt = encodeURIComponent(shareText());
     $("plateArea").innerHTML = `
-  <div class="plate" style="--c:${line.c}">
+  <div class="plate" style="--c:${line.c};--on:${onColor(line.c)}">
     <div class="p-top"><span class="badge">${line.code}</span>${esc(line.name)}${line.tram ? "（都電）" : ""}</div>
-    <div class="p-name">${esc(st.name)}</div>
-    ${st.min != null ? `<div class="p-time">${esc(origin)}から 約<b>${st.min}</b>分 ・ ${st.transfers ? `乗り換え${st.transfers}回` : "乗り換えなし"}</div>` : ""}
+    <h2 class="p-name">${esc(st.name)}</h2>
+    ${st.min != null ? `<div class="p-time">${esc(from)}から 約<b>${st.min}</b>分 ・ ${st.transfers ? `乗り換え${st.transfers}回` : "乗り換えなし"}</div>` : ""}
     <div class="p-band"><span>${nb.prev ? "← " + esc(nb.prev) : ""}</span><span>${nb.next ? esc(nb.next) + " →" : ""}</span></div>
     ${others.length ? `<div class="p-also">のりかえ ${others.map((l) => `<span class="tag" style="--c:${l.c}"><i></i>${esc(l.name)}</span>`).join("")}</div>` : ""}
   </div>
-  <div class="guide" style="--c:${line.c}">${guideHTML(st, line)}</div>
-  <div class="acts"><a class="act" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">地図でみる</a>
-    <button class="act solid" id="again">もう一回まわす</button></div>
+  <div class="odai" style="--c:${line.c}"><div class="o-head"><h3>着いたら、これをやってみる</h3><button class="mini" id="odaiNext">ほかのお題</button></div><p id="odaiTxt" aria-live="polite">${esc(odai)}</p></div>
+  ${guideHTML(st).replace('class="guide"', `class="guide" style="--c:${line.c}"`)}
+  <div class="acts go"><a class="act solid" href="${dir}" target="_blank" rel="noopener">行き方をしらべる</a><a class="act" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">地図でみる</a>
+    <button class="act" id="again">もう一回まわす</button><button class="act" id="been">候補から外す</button></div>
   <div class="share">
-    <h4>シェアする</h4>
     <div class="acts">
       <button class="act" id="saveImg">画像で保存・シェア</button>
       <button class="act" id="copyTxt">文をコピー</button>
-      <a class="act" href="https://line.me/R/msg/text/?${encodeURIComponent(txt)}" target="_blank" rel="noopener">LINEで送る</a>
-      <a class="act" href="https://x.com/intent/post?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Xでポスト</a>
+      <a class="act" id="toLine" href="https://line.me/R/msg/text/?${txt}" target="_blank" rel="noopener">LINEで送る</a>
+      <a class="act" id="toX" href="https://x.com/intent/post?text=${txt}" target="_blank" rel="noopener">Xでポスト</a>
     </div>
     <div class="toast" id="toast" aria-live="polite"></div>
   </div>`;
     $("again").onclick = spin;
     $("copyTxt").onclick = copyText;
     $("saveImg").onclick = saveImage;
+    $("odaiNext").onclick = () => {
+      lastResult.odai = pickOdai(lastResult.odai);
+      $("odaiTxt").textContent = lastResult.odai;
+      const t = encodeURIComponent(shareText());
+      $("toLine").href = "https://line.me/R/msg/text/?" + t;
+      $("toX").href = "https://x.com/intent/post?text=" + t;
+      if (history[0]?.name === st.name) {
+        history[0].o = lastResult.odai;
+        store.set("eki-hist", history);
+      }
+    };
+    const been = () => {
+      const out = excluded.has(st.name);
+      $("been").textContent = out ? "候補にもどす" : "候補から外す";
+      $("been").setAttribute("aria-pressed", out);
+    };
+    $("been").onclick = () => {
+      if (spinning) return;
+      excluded.has(st.name)
+        ? excluded.delete(st.name)
+        : excluded.add(st.name);
+      store.set("eki-ex", [...excluded]);
+      updateCount();
+      been();
+    };
+    been();
   }
   function renderHist() {
     $("hist").hidden = !history.length;
     $("histList").innerHTML = history
-      .map((h) => `<li style="--c:${h.c}"><i></i>${esc(h.name)}</li>`)
+      .map((h, i) => {
+        const l = histLine(h);
+        return `<li><button class="h" data-i="${i}" style="--c:${l.c}"><i></i>${esc(h.name)}</button></li>`;
+      })
       .join("");
   }
+  // 前の版で保存した履歴には路線の記号がないので、色から探す
+  const histLine = (h) => {
+    const ls = ALL_BY_NAME.get(h.name);
+    return ls.find((l) => l.key === h.k) || ls.find((l) => l.c === h.c) || ls[0];
+  };
+  const toPlate = () =>
+    $("plateArea").scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "start",
+    });
+  $("histList").addEventListener("click", (e) => {
+    const b = e.target.closest(".h");
+    if (!b || spinning) return;
+    const h = history[+b.dataset.i],
+      line = histLine(h);
+    const near = Number.isFinite(h.m) && ALL_BY_NAME.has(h.f);
+    showResult(
+      near
+        ? { name: h.name, min: h.m, transfers: h.t | 0 }
+        : { name: h.name },
+      line,
+      near ? h.f : "",
+      typeof h.o === "string" ? h.o : pickOdai(),
+    );
+    showInWindow({ name: h.name }, line, "");
+    toPlate();
+  });
+  let clearArmed = 0;
+  $("histClear").onclick = () => {
+    if (spinning) return;
+    const b = $("histClear");
+    if (!clearArmed) {
+      b.textContent = "もう一度押すと消えます";
+      clearArmed = setTimeout(() => {
+        clearArmed = 0;
+        b.textContent = "履歴を消す";
+      }, 4000);
+      return;
+    }
+    clearTimeout(clearArmed);
+    clearArmed = 0;
+    b.textContent = "履歴を消す";
+    history = [];
+    store.set("eki-hist", history);
+    renderHist();
+  };
 
   // ---------- シェア ----------
   const SITE_URL = document.querySelector('link[rel="canonical"]')?.href || "";
@@ -439,6 +532,7 @@
     return (
       `えきルーレットで行き先が決まった！\n今日は「${r.st.name}${r.line.tram ? "停留場" : "駅"}」へ（${r.line.name}）` +
       (r.st.min != null ? `\n${r.from}から約${r.st.min}分` : "") +
+      (r.odai ? `\nお題：${r.odai}` : "") +
       `\n#えきルーレット` +
       (SITE_URL ? `\n${SITE_URL}` : "")
     );
@@ -478,13 +572,13 @@
     do {
       c.font = `${weight} ${s}px ${fam}`;
       s -= 4;
-    } while (c.measureText(t).width > maxW && s > 20);
+    } while (c.measureText(t).width > maxW && s > 14);
   }
   async function drawCard(r) {
     const F = '"BIZ UDPGothic","Hiragino Sans",sans-serif';
     try {
       await Promise.all([
-        document.fonts.load(`700 120px "BIZ UDPGothic"`, r.st.name + r.from),
+        document.fonts.load(`700 120px "BIZ UDPGothic"`, r.st.name + (r.from || "")),
         document.fonts.load(`110px "DotGothic16"`, r.st.name + "つぎの行き先"),
       ]);
     } catch (e) {}
@@ -509,7 +603,7 @@
     c.fillStyle = "#111315";
     rr(c, 130, 150, 820, 230, 26);
     c.textAlign = "left";
-    c.fillStyle = "#8C6A33";
+    c.fillStyle = "#B98D45";
     c.font = `28px "DotGothic16",${F}`;
     c.fillText("つぎの行き先", 170, 200);
     c.textAlign = "center";
@@ -535,11 +629,11 @@
     c.textAlign = "center";
     c.fillStyle = "#26304A";
     fitText(c, r.st.name, 720, 150, 800, F);
-    c.fillText(r.st.name, 540, 640);
+    c.fillText(r.st.name, 540, r.st.min != null ? 622 : 640);
     if (r.st.min != null) {
       c.font = `700 32px ${F}`;
       c.fillStyle = "#56607A";
-      c.fillText(`${r.from}から 約${r.st.min}分`, 540, 730);
+      c.fillText(`${r.from}から 約${r.st.min}分`, 540, 736);
     }
     c.fillStyle = r.line.c;
     c.beginPath();
@@ -547,16 +641,27 @@
       ? c.roundRect(130, 770, 820, 100, [0, 0, 28, 28])
       : c.rect(130, 770, 820, 100);
     c.fill();
-    c.fillStyle = "#FFFFFF";
+    c.fillStyle = onColor(r.line.c);
     c.font = `700 34px ${F}`;
     c.textAlign = "left";
-    if (r.nb.prev) c.fillText("← " + r.nb.prev, 170, 820);
+    // 長い駅名どうしでも重ならないよう、左右で半分ずつ使う
+    if (r.nb.prev) {
+      fitText(c, "← " + r.nb.prev, 355, 34, 700, F);
+      c.fillText("← " + r.nb.prev, 170, 820);
+    }
     c.textAlign = "right";
-    if (r.nb.next) c.fillText(r.nb.next + " →", 910, 820);
+    if (r.nb.next) {
+      fitText(c, r.nb.next + " →", 355, 34, 700, F);
+      c.fillText(r.nb.next + " →", 910, 820);
+    }
     c.textAlign = "center";
     c.fillStyle = "#26304A";
-    c.font = `700 32px ${F}`;
-    c.fillText("#えきルーレット", 540, 970);
+    if (r.odai) {
+      fitText(c, "お題：" + r.odai, 900, 32, 700, F);
+      c.fillText("お題：" + r.odai, 540, 940);
+    }
+    c.font = `700 28px ${F}`;
+    c.fillText("#えきルーレット", 540, r.odai ? 1010 : 970);
     return new Promise((res) => cv.toBlob(res, "image/png"));
   }
   async function saveImage() {
@@ -596,35 +701,55 @@
   }
 
   // ---------- 抽選 ----------
-  const LOCK = ".chip,.mini,.tab,.min,#origin,.cand,#candReset";
+  const LOCK = ".chip,.mini,.tab,.min,#origin,.sug,.cand,.h";
+  let timer = 0,
+    settle = null, // 途中で押したら、すぐ結果へ
+    pressAt = 0; // 連打で結果を飛ばしたり、次が始まったりしないように
+  const lock = (on) =>
+    document.querySelectorAll(LOCK).forEach((b) => (b.disabled = on));
   function spin() {
     const p = pool();
     if (!p.length || spinning) return;
     spinning = true;
+    pressAt = Date.now();
+    // 結果の下のボタンから回しても、発車標が見えるところへもどる
+    $("plateArea").innerHTML = "";
+    $("result").textContent = "";
+    if ($("wheel").getBoundingClientRect().top < 0 || $("spin").getBoundingClientRect().bottom > innerHeight)
+      document
+        .querySelector(".top")
+        .scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    $("spin").focus({ preventScroll: true });
+    $("spin").textContent = "とばす";
+    $("spin").classList.add("skip");
     updateCount();
-    document.querySelectorAll(LOCK).forEach((b) => (b.disabled = true));
+    lock(true);
     $("wheel").classList.remove("win");
-    $("stage").classList.remove("won");
     $("tint").className = "";
     $("train").className = "train run";
     document.querySelector(".track .bubble")?.remove();
     startChime();
     const win = p[Math.floor(Math.random() * p.length)];
     const winLine = win.lines[Math.floor(Math.random() * win.lines.length)];
-    let decoy = null;
-    if (p.length > 1) {
-      do {
-        decoy = p[Math.floor(Math.random() * p.length)];
-      } while (decoy === win);
-    }
+    const rest = p.filter((s) => s !== win);
+    const decoy = rest.length
+      ? rest[Math.floor(Math.random() * rest.length)]
+      : null;
     const N = reduce ? 8 : 32;
     const reachSeq =
       !reduce && decoy ? [decoy, win, decoy, win, decoy, win, decoy] : [];
     const reachMs = [320, 360, 410, 470, 540, 640, 780];
     let i = 0,
       r = 0,
-      lamp = 0,
       last = null;
+    settle = () => {
+      clearTimeout(timer);
+      settle = null;
+      $("reach").hidden = true;
+      showInWindow(win, winLine, "boom");
+      pushStop(win.name, winLine.c, 300);
+      finish(win, winLine);
+    };
     const tick = () => {
       if (i < N) {
         i++;
@@ -642,48 +767,25 @@
         const ln = st.lines[0],
           ms = reduce ? 90 : 40 + 240 * Math.pow(t, 2.6);
         showInWindow(st, ln, "flick");
-        lamp = (lamp + 1) % LAMPS;
-        lightLamps(lamp, ln.c);
         pushStop(st.name, ln.c, ms);
         tickSound(t);
-        setTimeout(tick, ms);
+        timer = setTimeout(tick, ms);
       } else if (r < reachSeq.length) {
         if (r === 0) $("reach").hidden = false;
         const st = reachSeq[r],
           ln = st === win ? winLine : st.lines[0],
           ms = reachMs[r];
         showInWindow(st, ln, "thump");
-        reachLamps(r, ln.c, "var(--sun)");
         pushStop(st.name, ln.c, ms);
         drum(r);
         r++;
-        setTimeout(tick, ms);
-      } else {
-        $("reach").hidden = true;
-        showInWindow(win, winLine, "boom");
-        pushStop(win.name, winLine.c, 300);
-        finish(win, winLine);
-      }
+        timer = setTimeout(tick, ms);
+      } else settle();
     };
     tick();
   }
   function finish(st, line) {
-    ticketNo++;
-    store.set("eki-no", ticketNo);
-    lamps.forEach((d) => {
-      d.className = "lamp on";
-      d.style.setProperty("--lc", line.c);
-    });
-    let blink = 0;
-    const iv = setInterval(() => {
-      lamps.forEach(
-        (d, k) => (d.className = "lamp" + ((k + blink) % 2 ? " on" : "")),
-      );
-      if (++blink > 7) {
-        clearInterval(iv);
-        lamps.forEach((d) => (d.className = "lamp on"));
-      }
-    }, 120);
+    pressAt = Date.now();
     $("wheel").classList.add("win");
     const tr = $("train");
     tr.className = "train";
@@ -697,33 +799,38 @@
     tint.style.setProperty("--tc", line.c);
     tint.className = "flash";
     setTimeout(() => {
-      tint.className = "on";
+      if (!spinning) tint.className = "on";
     }, 450);
-    const stage = $("stage");
-    stage.style.setProperty("--wc", line.c);
-    stage.classList.add("won");
     arrivalMelody();
     if (!reduce) confetti([line.c, "#FFC24B", "#FF6F91", "#7FD4E6", "#FFFFFF"]);
-    showResult(st, line);
-    history = [
-      { name: st.name, c: line.c },
-      ...history.filter((h) => h.name !== st.name),
-    ].slice(0, 10);
+    const from = st.min != null ? origin : "",
+      odai = pickOdai();
+    showResult(st, line, from, odai);
+    $("result").textContent =
+      `行き先は${st.name}${line.tram ? "停留場" : "駅"}、${line.name}です`;
+    const h = { name: st.name, c: line.c, k: line.key, o: odai };
+    if (from) Object.assign(h, { f: from, m: st.min, t: st.transfers });
+    history = [h, ...history.filter((x) => x.name !== st.name)].slice(0, 10);
     store.set("eki-hist", history);
     renderHist();
     spinning = false;
-    document.querySelectorAll(LOCK).forEach((b) => (b.disabled = false));
+    lock(false);
+    $("spin").textContent = "まわす";
+    $("spin").classList.remove("skip");
     updateCount();
-    setTimeout(
-      () =>
+    setTimeout(() => {
+      if (!spinning)
         $("plateArea").scrollIntoView({
           behavior: reduce ? "auto" : "smooth",
           block: "nearest",
-        }),
-      700,
-    );
+        });
+    }, 700);
   }
-  $("spin").onclick = spin;
+  $("spin").onclick = () => {
+    if (Date.now() - pressAt < 600) return;
+    if (spinning) settle?.();
+    else spin();
+  };
 
   // ---------- 紙ふぶき ----------
   const cvs = $("confetti"),
@@ -815,5 +922,4 @@
   setMode(mode);
   renderHist();
   renderStops();
-  lightLamps(0, "#FFB547");
 })();

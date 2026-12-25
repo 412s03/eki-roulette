@@ -131,6 +131,44 @@ function createNetwork(lines, WALK = []) {
     return res;
   }
 
-  return { LINES, LINE_BY_KEY, ALL_BY_NAME, routesFrom };
+  // ---------- 駅名の検索 ----------
+  // 「市ヶ谷／市ケ谷」「四ッ谷／四ツ谷」「霞が関／霞ケ関」など、変換で変わる書き方を同じものとして扱う
+  const norm = (v) =>
+    String(v ?? "")
+      .normalize("NFKC")
+      .replace(/[\s・･·]/g, "")
+      .replace(/(駅|停留場)$/, "")
+      .replace(/[ヶケがガヵ]/g, "ケ")
+      .replace(/[ッツっつ]/g, "ツ");
+  const NORM = new Map();
+  for (const n of ALL_BY_NAME.keys()) {
+    const k = norm(n);
+    if (!NORM.has(k)) NORM.set(k, []);
+    NORM.get(k).push(n);
+  }
+  function findName(v) {
+    const t = String(v ?? "").trim();
+    if (ALL_BY_NAME.has(t)) return t;
+    const hit = NORM.get(norm(t));
+    return hit && hit.length === 1 ? hit[0] : null;
+  }
+  // 前方一致を先に、同じなら乗り入れ路線の多い駅を先に出す
+  function suggest(v, max = 8) {
+    const q = norm(v);
+    if (!q) return [];
+    return [...NORM.entries()]
+      .filter(([k]) => k.includes(q))
+      .flatMap(([k, names]) => names.map((n) => ({ n, head: k.startsWith(q) })))
+      .sort(
+        (a, b) =>
+          b.head - a.head ||
+          ALL_BY_NAME.get(b.n).length - ALL_BY_NAME.get(a.n).length ||
+          a.n.length - b.n.length,
+      )
+      .slice(0, max)
+      .map((x) => x.n);
+  }
+
+  return { LINES, LINE_BY_KEY, ALL_BY_NAME, routesFrom, findName, suggest };
 }
 if (typeof module !== "undefined") module.exports = { createNetwork };

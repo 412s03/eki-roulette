@@ -1,6 +1,6 @@
 // えきルーレット東京 — オフライン用のキャッシュ
 // 更新を出すときは VERSION の数字を上げる
-const VERSION = "v3";
+const VERSION = "v4";
 const CACHE = "eki-roulette-" + VERSION;
 const CORE = [
   "./",
@@ -9,6 +9,7 @@ const CORE = [
   "app.css",
   "data.js",
   "guide.js",
+  "odai.js",
   "routes.js",
   "app.js",
   "manifest.webmanifest",
@@ -58,18 +59,29 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  // 自分のファイル：ネット優先、つながらなければキャッシュ
+  // 自分のファイル：ネット優先。4秒待っても返事がない、またはつながらなければキャッシュ
   e.respondWith(
-    fetch(req)
-      .then((res) => {
+    (async () => {
+      const net = fetch(req).then((res) => {
         if (res.ok) {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          e.waitUntil(caches.open(CACHE).then((c) => c.put(req, copy)));
         }
         return res;
-      })
-      .catch(() =>
-        caches.match(req).then((hit) => hit || caches.match("index.html")),
-      ),
+      });
+      net.catch(() => {});
+      const saved = async () =>
+        (await caches.match(req, { ignoreSearch: true })) ||
+        (req.mode === "navigate"
+          ? caches.match(/\/about(\.html)?$/.test(url.pathname) ? "about.html" : "index.html")
+          : undefined);
+      try {
+        const late = new Promise((r) => setTimeout(r, 4000));
+        const res = await Promise.race([net, late]);
+        return res || (await saved()) || (await net);
+      } catch (err) {
+        return (await saved()) || Response.error();
+      }
+    })(),
   );
 });

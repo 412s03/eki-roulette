@@ -1,20 +1,17 @@
-/* えきルーレット東京 — 駅の発車標と駅名標。上から「発車標 → 線路 → まわす → 条件 → 切符と駅名標」の一本道 */
+/* えきルーレット東京 — 駅の発車標と駅名標。上から「発車標 → 線路 → まわす → 条件 → 駅名標とお題」の一本道 */
 :root {
   --bg: #f3f3f0;
   --surface: #ffffff;
   --ink: #1e2226;
-  --muted: #69707a;
+  --muted: #626973;
   --rule: #dee0e2;
   --led-bg: #111315;
   --led: #ffb547;
-  --led-sub: #8c6a33;
+  --led-sub: #b98d45;
   --accent: #ffc21a;
   --accent-ink: #1e2226;
   --plate: #ffffff;
   --shadow: rgba(20, 24, 28, 0.1);
-  --ticket: #e3f1ec;
-  --ticket-line: #cfe6dd;
-  --ticket-ink: #24433a;
   --f-ui: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", sans-serif;
   --f-led: "DotGothic16", "BIZ UDPGothic", monospace;
 }
@@ -155,12 +152,6 @@ input {
   align-items: center;
   gap: 12px;
   border-radius: 18px;
-  outline: 3px solid transparent;
-  outline-offset: 6px;
-  transition: outline-color 0.6s;
-}
-.stage.won {
-  outline-color: transparent;
 }
 .board {
   position: relative;
@@ -190,9 +181,6 @@ input {
   font-size: 13px;
   color: var(--led-sub);
   letter-spacing: 0.1em;
-}
-.lamp {
-  display: none;
 }
 .window {
   display: flex;
@@ -407,9 +395,8 @@ input {
 }
 .bubble {
   position: absolute;
-  left: 50%;
-  top: 0;
-  transform: translate(-50%, -2px);
+  left: calc(50% + 44px);
+  top: 14px;
   z-index: 3;
   background: var(--ink);
   color: var(--bg);
@@ -422,7 +409,7 @@ input {
 }
 @keyframes pop {
   from {
-    transform: translate(-50%, 6px) scale(0.5);
+    transform: translateX(-10px) scale(0.5);
     opacity: 0;
   }
 }
@@ -616,7 +603,8 @@ input {
   flex-direction: column;
   gap: 12px;
 }
-.field label {
+.field label,
+.field .lab {
   display: block;
   font-size: 12px;
   font-weight: 700;
@@ -722,7 +710,7 @@ input {
   background: transparent;
 }
 
-/* 結果：切符と駅名標 */
+/* 結果：駅名標とお題 */
 .plate-area {
   display: flex;
   flex-direction: column;
@@ -731,73 +719,6 @@ input {
 }
 .plate-area:empty {
   display: none;
-}
-.slot {
-  width: min(360px, 100%);
-  height: 10px;
-  border-radius: 999px;
-  background: var(--ink);
-  opacity: 0.85;
-  position: relative;
-  z-index: 2;
-}
-.ticket-wrap {
-  width: min(320px, 96%);
-  overflow: hidden;
-  margin-top: -5px;
-  padding: 0 4px 8px;
-}
-.ticket {
-  background: var(--ticket);
-  color: var(--ticket-ink);
-  border-radius: 6px;
-  padding: 12px 16px 10px;
-  font-size: 12px;
-  background-image: repeating-linear-gradient(
-    135deg,
-    transparent 0 6px,
-    var(--ticket-line) 6px 7px
-  );
-  box-shadow: 0 4px 10px var(--shadow);
-  animation: issue 0.7s cubic-bezier(0.25, 1.2, 0.4, 1) both;
-}
-@keyframes issue {
-  from {
-    transform: translateY(-105%);
-  }
-  to {
-    transform: none;
-  }
-}
-.t-top {
-  display: flex;
-  justify-content: space-between;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-.t-route {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin: 6px 0;
-  font-weight: 700;
-}
-.t-route .from {
-  font-size: 15px;
-}
-.t-route .to {
-  font-size: 22px;
-}
-.t-route b {
-  color: var(--tc);
-}
-.t-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-variant-numeric: tabular-nums;
 }
 .plate {
   width: 100%;
@@ -829,6 +750,7 @@ input {
   color: #5b626b;
 }
 .p-name {
+  margin: 0;
   font-weight: 700;
   font-size: clamp(34px, 10vw, 46px);
   text-align: center;
@@ -837,10 +759,8 @@ input {
   letter-spacing: 0.04em;
 }
 .p-time {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+  text-align: center;
+  text-wrap: balance;
   font-size: 13px;
   color: #5b626b;
   padding: 0 12px 8px;
@@ -849,17 +769,17 @@ input {
 .p-time b {
   color: #1e2226;
   font-size: 16px;
+  margin: 0 3px;
 }
 .p-band {
   background: var(--c);
-  color: #fff;
+  color: var(--on, #fff);
   display: flex;
   justify-content: space-between;
   gap: 8px;
   padding: 7px 14px;
   font-weight: 700;
   font-size: 13px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 .p-band span {
   min-width: 0;
@@ -898,10 +818,11 @@ input {
   flex-direction: column;
   gap: 8px;
 }
-.guide h4 {
+.guide h3,
+.odai h3 {
   margin: 0;
-  font-size: 11px;
-  letter-spacing: 0.12em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   color: var(--muted);
 }
 .g-catch {
@@ -974,9 +895,6 @@ input {
   gap: 2px;
   width: 100%;
 }
-.share h4 {
-  display: none;
-}
 .share .acts {
   flex-wrap: wrap;
   gap: 4px 14px;
@@ -1006,11 +924,17 @@ input {
   margin-top: 4px;
 }
 
-.hist h3 {
-  font-size: 11px;
-  letter-spacing: 0.1em;
+.h-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.hist h2 {
+  font-size: 12px;
+  letter-spacing: 0.08em;
   color: var(--muted);
-  margin: 0 0 6px;
+  margin: 0;
 }
 .hist ol {
   list-style: none;
@@ -1020,19 +944,21 @@ input {
   flex-wrap: wrap;
   gap: 5px;
 }
-.hist li {
-  font-size: 12px;
+.hist .h {
+  font-size: 13px;
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: 999px;
-  padding: 1px 9px;
+  min-height: 36px;
+  padding: 4px 12px;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  cursor: pointer;
 }
-.hist li i {
-  width: 7px;
-  height: 7px;
+.hist .h i {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--c);
 }
@@ -1062,7 +988,6 @@ input {
   .thump,
   .boom,
   .plate,
-  .ticket,
   .board.win .w-name,
   .stops.shift,
   .train.run,
@@ -1070,5 +995,168 @@ input {
   .reach,
   .bubble {
     animation: none;
+  }
+}
+
+/* ---------- 2026年12月の更新 ---------- */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.top {
+  scroll-margin-top: 12px;
+}
+.logo,
+.logo small,
+.sound {
+  white-space: nowrap;
+}
+.sound,
+.mini {
+  min-height: 34px;
+}
+.sound {
+  padding-inline: 14px;
+}
+.mini {
+  padding-inline: 14px;
+}
+.chip {
+  min-height: 38px;
+  padding-right: 13px;
+  padding-left: 6px;
+}
+.min {
+  min-height: 40px;
+}
+.cand {
+  min-height: 34px;
+  padding-inline: 10px;
+}
+.near-note,
+.foot,
+.g-small,
+.cand-tools {
+  font-size: 12px;
+}
+.site-foot {
+  font-size: 12px;
+}
+.site-foot a {
+  padding: 6px 0;
+}
+.spin.skip {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    inset 0 0 0 1.5px var(--rule),
+    0 5px 0 var(--rule);
+}
+.plate-area {
+  scroll-margin: 12px;
+}
+.sugs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sug {
+  min-height: 40px;
+  padding: 6px 14px;
+  font-weight: 700;
+  font-size: 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.err {
+  color: var(--ink);
+  min-height: 0;
+}
+.err:empty {
+  display: none;
+}
+.odai {
+  width: 100%;
+  background: var(--surface);
+  border: 1.5px solid var(--rule);
+  border-left: 6px solid var(--c);
+  border-radius: 12px;
+  padding: 10px 12px 14px 14px;
+}
+.o-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.odai h3 {
+  color: var(--muted);
+}
+.odai p {
+  margin: 6px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.acts.go {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.acts.go .act {
+  padding-inline: 6px;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+}
+.share .act {
+  min-height: 40px;
+  display: inline-grid;
+  place-items: center;
+}
+@media (max-width: 350px) {
+  .logo {
+    font-size: 16px;
+    gap: 6px;
+  }
+  .acts.go .act {
+    font-size: 13px;
+  }
+}
+.p-band {
+  align-items: center;
+}
+.p-band span:last-child {
+  text-align: right;
+}
+.o-head .mini {
+  flex: none;
+}
+.hist .mini {
+  background: none;
+  padding-right: 0;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  .window {
+    min-height: 76px;
+  }
+  .wrap {
+    padding-top: 10px;
+    gap: 10px;
+  }
+  .stage {
+    gap: 8px;
+  }
+  .spin {
+    padding: 11px;
   }
 }

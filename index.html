@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>えきルーレット東京</title>
-<meta name="description" content="路線か「今いる駅から何分以内」を選んで、ルーレットで東京の行き先駅を決めるWebアプリ。当たった駅は切符と駅名標で出てきます。">
+<meta name="description" content="路線か「今いる駅から何分以内」を選んで、ルーレットで東京の行き先駅を決めるWebアプリ。当たった駅は駅名標で出てきて、行き方もしらべられます。">
 <link rel="canonical" href="https://eki-roulette.netlify.app/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="えきルーレット東京">
@@ -56,31 +56,32 @@
       </div>
     </div>
     <button class="spin" id="spin">まわす</button>
+    <p class="sr" id="result" role="status"></p>
     <p class="count" id="count" aria-live="polite"></p>
   </section>
 
   <details class="cond" id="cond">
     <summary><span class="cond-k">条件</span><span id="condSum"></span><span class="cond-edit">変える</span></summary>
     <div class="cond-body">
-      <div class="tabs" role="tablist">
-        <button class="tab" role="tab" id="tabLines" data-mode="lines">路線からえらぶ</button>
-        <button class="tab" role="tab" id="tabNear" data-mode="near">今いる駅から</button>
+      <div class="tabs" role="tablist" aria-label="候補のえらび方">
+        <button class="tab" role="tab" id="tabLines" aria-controls="paneLines" data-mode="lines">路線からえらぶ</button>
+        <button class="tab" role="tab" id="tabNear" aria-controls="paneNear" data-mode="near">今いる駅から</button>
       </div>
-      <div id="paneLines">
+      <div id="paneLines" role="tabpanel" aria-labelledby="tabLines">
         <h2>どの路線から選ぶ？</h2>
         <p class="sub">タップでON/OFF。えらんだ路線の駅が候補になります。</p>
         <div id="groups"></div>
       </div>
-      <div id="paneNear" class="near" hidden>
+      <div id="paneNear" class="near" role="tabpanel" aria-labelledby="tabNear" hidden>
         <div class="field">
           <label for="origin">今いる駅</label>
-          <input id="origin" list="stationList" placeholder="例：吉祥寺" autocomplete="off">
-          <datalist id="stationList"></datalist>
+          <input id="origin" type="text" placeholder="例：吉祥寺" autocomplete="off" enterkeyhint="done" aria-describedby="originErr">
           <p class="err" id="originErr" aria-live="polite"></p>
+          <div class="sugs" id="sugs"></div>
         </div>
         <div class="field">
-          <label>何分以内で行ける駅？</label>
-          <div class="mins" id="mins"></div>
+          <div class="lab" id="minsLab">何分以内で行ける駅？</div>
+          <div class="mins" id="mins" role="group" aria-labelledby="minsLab"></div>
         </div>
         <p class="near-note">時間は「1駅2〜5分＋乗り換え1回5分」で出した目安です。待ち時間や急行の通過は入っていません。</p>
       </div>
@@ -94,7 +95,7 @@
   </details>
 
   <div class="plate-area" id="plateArea"></div>
-  <div class="hist" id="hist" hidden><h3>これまでの行き先</h3><ol id="histList"></ol></div>
+  <div class="hist" id="hist" hidden><div class="h-head"><h2>これまでの行き先</h2><button class="mini" id="histClear">履歴を消す</button></div><ol id="histList"></ol></div>
 
   <div class="install" id="install" hidden>
     <button class="act" id="installBtn" hidden>ホーム画面に追加</button>
@@ -108,6 +109,7 @@
 </div>
 <script src="data.js"></script>
 <script src="guide.js"></script>
+<script src="odai.js"></script>
 <script src="routes.js"></script>
 <script src="app.js"></script>
 </body>
